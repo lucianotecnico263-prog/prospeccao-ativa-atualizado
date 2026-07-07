@@ -1,0 +1,240 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// User Model
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  name          String?
+  password      String?
+  image         String?
+  role          Role      @default(VIEWER)
+  emailVerified DateTime?
+  
+  // Relations
+  accounts      Account[]
+  sessions      Session[]
+  files         File[]
+  folders       Folder[]
+  permissions   Permission[]
+  sharedLinks   PublicLink[]
+  activities    Activity[]
+  settings      UserSettings?
+  notifications Notification[]
+  
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([email])
+}
+
+enum Role {
+  ADMIN
+  EDITOR
+  VIEWER
+}
+
+// NextAuth Models
+model Account {
+  id                 String  @id @default(cuid())
+  userId             String
+  type               String
+  provider           String
+  providerAccountId  String
+  refresh_token      String?  @db.Text
+  access_token       String?  @db.Text
+  expires_at         Int?
+  token_type         String?
+  scope              String?
+  id_token           String?  @db.Text
+  session_state      String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+// File Management Models
+model File {
+  id              String    @id @default(cuid())
+  name            String
+  mimeType        String
+  size            Int
+  googleDriveId   String    @unique
+  
+  // Relations
+  ownerId         String
+  owner           User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  folderId        String?
+  folder          Folder?   @relation("FileToFolder", fields: [folderId], references: [id], onDelete: SetNull)
+  
+  permissions     Permission[]
+  publicLinks     PublicLink[]
+  activities      Activity[]
+  
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([ownerId])
+  @@index([folderId])
+  @@index([googleDriveId])
+}
+
+model Folder {
+  id        String    @id @default(cuid())
+  name      String
+  
+  // Relations
+  ownerId   String
+  owner     User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  parentId  String?
+  parent    Folder?   @relation("FolderHierarchy", fields: [parentId], references: [id], onDelete: Cascade)
+  children  Folder[]  @relation("FolderHierarchy")
+  
+  files     File[]    @relation("FileToFolder")
+  
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@index([ownerId])
+  @@index([parentId])
+}
+
+// Sharing & Permissions Models
+model Permission {
+  id        String            @id @default(cuid())
+  level     PermissionLevel   @default(VIEW)
+  
+  // Relations
+  fileId    String
+  file      File              @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+
+  @@unique([fileId, userId])
+  @@index([fileId])
+  @@index([userId])
+}
+
+enum PermissionLevel {
+  VIEW
+  EDIT
+  ADMIN
+}
+
+model PublicLink {
+  id        String    @id @default(cuid())
+  token     String    @unique
+  
+  // Relations
+  fileId    String
+  file      File      @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  createdBy String
+  creator   User      @relation(fields: [createdBy], references: [id], onDelete: Cascade)
+  
+  expiresAt DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([fileId])
+  @@index([token])
+}
+
+// Activity & Audit Models
+model Activity {
+  id        String    @id @default(cuid())
+  action    String    // 'upload', 'download', 'delete', 'share', etc
+  type      ActivityType @default(USER_ACTION)
+  
+  // Relations
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  fileId    String?
+  file      File?     @relation(fields: [fileId], references: [id], onDelete: SetNull)
+  
+  metadata  String?   @db.Text // JSON string for additional data
+  timestamp DateTime  @default(now())
+
+  @@index([userId])
+  @@index([fileId])
+  @@index([timestamp])
+}
+
+// Settings Models
+model UserSettings {
+  id            String    @id @default(cuid())
+  
+  // Relations
+  userId        String    @unique
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  // Preferences
+  theme         Theme     @default(AUTO)
+  language      String    @default("pt-BR")
+  
+  // Notifications
+  emailNotifications    Boolean @default(true)
+  pushNotifications     Boolean @default(true)
+  
+  // Privacy
+  profilePublic         Boolean @default(false)
+  showActivity          Boolean @default(true)
+  
+  updatedAt     DateTime  @updatedAt
+
+  @@index([userId])
+}
+
+enum ActivityType {
+  USER_ACTION
+  SYSTEM_NOTIFICATION
+}
+
+model Notification {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  message   String
+  link      String?
+  read      Boolean   @default(false)
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+  @@index([createdAt])
+}
+
+enum Theme {
+  LIGHT
+  DARK
+  AUTO
+}
